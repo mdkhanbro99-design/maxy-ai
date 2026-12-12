@@ -1,0 +1,42 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find and unzip project
+        run: |
+          zip=$(find . -name '*.zip' -not -path './.git/*' -not -path './work/*' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-)
+          mkdir -p work
+          if [ -n "$zip" ]; then
+            echo "Found zip: $zip"
+            unzip -q -o "$zip" -d work -x '__MACOSX/*'
+          else
+            echo "No zip found, building from repo files"
+            cp -r app *.kts gradle.properties work/
+          fi
+          file=$(find work -name 'settings.gradle*' | head -n 1)
+          if [ -z "$file" ]; then echo "settings.gradle not found"; exit 1; fi
+          echo "PROJECT=$(dirname "$file")" >> "$GITHUB_ENV"
+          echo "Building: $(dirname "$file")"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build
+        run: gradle -p "$PROJECT" assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MaxyAI-apk
+          path: work/**/build/outputs/apk/debug/*.apk
